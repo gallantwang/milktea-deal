@@ -1,0 +1,36 @@
+{
+  "city": "深圳",
+  "city_keywords": [
+    "深圳", "福田", "南山", "罗湖", "宝安", "龙岗",
+    "龙华", "光明", "坪山", "盐田", "大鹏", "前海"
+  ],
+  "drinks": ["奶茶", "咖啡", "果茶", "饮品", "茶饮"],
+  "topic_keywords": [
+    "奶茶", "咖啡", "果茶", "茶饮", "饮品", "雪糕", "冰淇淋",
+    "喜茶", "奈雪", "蜜雪", "霸王茶姬", "古茗", "茶百道", "沪上阿姨",
+    "瑞幸", "库迪", "柠季", "益禾堂", "书亦", "茉酸奶", "茉莉奶白",
+    "阿嬷手作", "星巴克", "一点点", "coco", "CoCo", "Manner", "M Stand"
+  ],
+  "promos": [
+    "买一送一", "第二杯半价", "第二杯", "限时", "优惠",
+    "折扣", "特价", "免费", "半价", "满减", "赠饮", "免单"
+  ],
+  "queries": [],
+  "max_queries": 12,
+  "freshness": {
+    "keep_undated": true
+  },
+  "request_delay": [1.0, 2.5],
+  "noise_url_keywords": [
+    "map.360.cn", "image.so.com", "ai.so.com", "t=map", "wenku.so.com",
+    "map.baidu.com", "baike.baidu.com", "image.baidu.com"
+  ],
+  "noise_title_keywords": [
+    "360地图", "360图片", "360搜索", "360文库", "短视频大全",
+    "百度地图", "百度百科", "大众点评网"
+  ],
+  "email": {
+    "sender": "",
+    "receiver": ""
+  }
+}
