@@ -11,6 +11,7 @@ from pathlib import Path
 from filters import dedupe, filter_items, month_end
 from notifier import send_feishu
 from sources import fetch_all
+from xhs_source import fetch_xiaohongshu
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "config.json"
@@ -28,6 +29,7 @@ def load_config():
 
     email_cfg = config.setdefault("email", {})
     feishu_cfg = config.setdefault("feishu", {})
+    xhs_cfg = config.setdefault("xhs", {})
 
     # 本地私密配置（可选，用于本地调试，不进仓库）
     if LOCAL_SECRETS_PATH.exists():
@@ -35,6 +37,7 @@ def load_config():
             secrets = json.load(fp)
         email_cfg.update(secrets.get("email", {}))
         feishu_cfg.update(secrets.get("feishu", {}))
+        xhs_cfg.update(secrets.get("xhs", {}))
 
     # 环境变量优先级最高（GitHub Actions 用）
     email_cfg["sender"] = os.environ.get("MAIL_SENDER", email_cfg.get("sender", ""))
@@ -42,6 +45,7 @@ def load_config():
     email_cfg["receiver"] = os.environ.get("MAIL_RECEIVER", email_cfg.get("receiver", ""))
     feishu_cfg["webhook"] = os.environ.get("FEISHU_WEBHOOK", feishu_cfg.get("webhook", ""))
     feishu_cfg["secret"] = os.environ.get("FEISHU_SECRET", feishu_cfg.get("secret", ""))
+    xhs_cfg["cookie"] = os.environ.get("XHS_COOKIE", xhs_cfg.get("cookie", ""))
 
     return config
 
@@ -54,18 +58,20 @@ def build_queries(config):
         now = datetime.now()
         month_anchor = f"{now.year}年{now.month}月"
 
-        # 1) 品类 × 优惠词
+        # 1) 高价值且易被截断的查询：时间锚点 / 本地聚合源 / 小红书定向
+        queries.append(f"{city} 奶茶 优惠 {month_anchor}")
+        queries.append(f"本地宝 {city} 奶茶 优惠")
+        queries.append(f"{city} 奶茶 买一送一 小红书")
+        queries.append(f"site:xiaohongshu.com {city} 奶茶 买一送一")
+
+        # 2) 品类 × 优惠词
         for drink in config.get("drinks", ["奶茶"]):
             for suffix in QUERY_SUFFIXES:
                 queries.append(f"{city} {drink} {suffix}")
 
-        # 2) 品牌 × 优惠（提升有效活动命中率）
+        # 3) 品牌 × 优惠（提升有效活动命中率）
         for brand in config.get("brands", [])[:6]:
             queries.append(f"{city} {brand} 优惠")
-
-        # 3) 时间锚点 + 本地聚合源
-        queries.append(f"{city} 奶茶 优惠 {month_anchor}")
-        queries.append(f"本地宝 {city} 奶茶 优惠")
 
     # 去重并截断
     seen, ordered = set(), []
@@ -73,7 +79,17 @@ def build_queries(config):
         if q not in seen:
             seen.add(q)
             ordered.append(q)
-    return ordered[: int(config.get("max_queries", 18))]
+    return ordered[: int(config.get("max_queries", 24))]
+
+
+def build_xhs_keywords(config):
+    """生成小红书直连搜索词（自然语序更易命中笔记）。"""
+    city = config.get("city", "深圳")
+    keywords = []
+    for drink in config.get("drinks", ["奶茶"])[:2]:
+        keywords.append(f"{city}{drink}买一送一")
+        keywords.append(f"{city}{drink}优惠")
+    return keywords
 
 
 def render_text(items, config):
@@ -137,6 +153,15 @@ def run():
 
     raw_items = fetch_all(queries, tuple(config.get("request_delay", (1.0, 2.5))))
     print(f"[2/5] 原始结果 {len(raw_items)} 条")
+
+    # 小红书直连（需配置 Cookie；未配置则跳过）
+    xhs_cookie = config.get("xhs", {}).get("cookie", "")
+    if xhs_cookie:
+        xhs_keywords = build_xhs_keywords(config)
+        print(f"[小红书] 直连查询 {len(xhs_keywords)} 个: {xhs_keywords}")
+        raw_items.extend(fetch_xiaohongshu(xhs_keywords, xhs_cookie))
+    else:
+        print("[warn] 未配置小红书 Cookie（XHS_COOKIE / local_secrets.json），跳过直连")
 
     filtered = filter_items(raw_items, config)
     print(f"[3/5] 过滤后 {len(filtered)} 条")
