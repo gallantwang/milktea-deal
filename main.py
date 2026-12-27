@@ -47,14 +47,33 @@ def load_config():
 
 
 def build_queries(config):
-    """生成查询关键词：显式配置优先，否则按 城市 + 饮品 + 优惠后缀 组合。"""
-    queries = config.get("queries") or []
+    """生成查询关键词：显式配置优先，否则按 品类 / 品牌 / 时间锚点 多维组合。"""
+    queries = list(config.get("queries") or [])
     if not queries:
         city = config.get("city", "深圳")
+        now = datetime.now()
+        month_anchor = f"{now.year}年{now.month}月"
+
+        # 1) 品类 × 优惠词
         for drink in config.get("drinks", ["奶茶"]):
             for suffix in QUERY_SUFFIXES:
                 queries.append(f"{city} {drink} {suffix}")
-    return queries[: int(config.get("max_queries", 12))]
+
+        # 2) 品牌 × 优惠（提升有效活动命中率）
+        for brand in config.get("brands", [])[:6]:
+            queries.append(f"{city} {brand} 优惠")
+
+        # 3) 时间锚点 + 本地聚合源
+        queries.append(f"{city} 奶茶 优惠 {month_anchor}")
+        queries.append(f"本地宝 {city} 奶茶 优惠")
+
+    # 去重并截断
+    seen, ordered = set(), []
+    for q in queries:
+        if q not in seen:
+            seen.add(q)
+            ordered.append(q)
+    return ordered[: int(config.get("max_queries", 18))]
 
 
 def render_text(items, config):
@@ -79,15 +98,19 @@ def render_text(items, config):
         if not group:
             lines.append("  （无）")
             return
-        # 本地活动优先，其次按城市命中数
-        ordered = sorted(group, key=lambda x: (not x.get("is_local"), -len(x.get("city_hits", []))))
+        # 本地活动优先，其次按品牌命中数、城市命中数
+        ordered = sorted(
+            group,
+            key=lambda x: (not x.get("is_local"), -len(x.get("brand_hits", [])), -len(x.get("city_hits", []))),
+        )
         for idx, item in enumerate(ordered, start=1):
             promo = "/".join(item.get("promo_hits", []))
+            brand = "/".join(item.get("brand_hits", [])) or "-"
             scope = "本地" if item.get("is_local") else "全国/未标"
             lines.append(f"{idx}. {item.get('title', '(无标题)')}")
             if item.get("snippet"):
                 lines.append(f"   摘要：{item['snippet'][:120]}")
-            lines.append(f"   命中：{promo}   范围：{scope}   来源：{item.get('source', '-')}")
+            lines.append(f"   命中：{promo}   品牌：{brand}   范围：{scope}   来源：{item.get('source', '-')}")
             lines.append(f"   链接：{item.get('url', '-')}")
             lines.append("")
 

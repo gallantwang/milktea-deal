@@ -18,13 +18,19 @@ YEAR_MONTH_RE = re.compile(r"(20\d{2})\s*[年.\-/]\s*(\d{1,2})\s*月")
 MONTH_DAY_RE = re.compile(r"(?<!\d)(\d{1,2})\s*[月.\-/]\s*(\d{1,2})\s*[日号]?(?!\d)")
 # 仅月份：3月
 MONTH_ONLY_RE = re.compile(r"(?<!\d)(\d{1,2})\s*月(?!\d)")
-# 起始语义："12.23 10:00 起" / "12月23日起" / "8.7起"
+# 日期区间尾端："12月14日-17日" / "12.20至22日"，补捉区间结束日（含月份）
+DATE_RANGE_TAIL_RE = re.compile(
+    r"(\d{1,2})\s*[月.\-/]\s*\d{1,2}\s*[日号]?\s*[-~—－至到]\s*(\d{1,2})\s*[日号]"
+)
+# 起始语义："12.23 10:00 起" / "12月23日起" / "8.7起" / "12月25日开始"
+# 注意：日期须带可选「日/号」后再接真正的起始词（起/开始/开启…），
+# 不能把日期自带的「日」当成起始标记，否则每个「X月X日」都会被误判为起始日。
 START_RE = re.compile(
-    r"(20\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}"
-    r"|\d{1,2}\s*[月.\-/]\s*\d{1,2}"
+    r"(20\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*[日号]?"
+    r"|\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*[日号]?"
     r"|\d{1,2}\s*月)"
     r"(?:\s*\d{1,2}\s*[:：]\s*\d{2})?"
-    r"\s*[日起开始]+"
+    r"\s*(?:起|开始|开启|开抢|开售|开领|开兑|开送)"
 )
 # "即日起" 无具体日期，也代表活动正在进行
 ONGOING_RE = re.compile(r"即日起")
@@ -49,6 +55,12 @@ def _extract_dates(text, default_year):
     """从文本中提取日期，返回 (完整日期[(y,m,d)], 仅月份[(y,m)])。"""
     full_dates = []
     month_dates = []
+
+    # 0) 日期区间尾端："12月14日-17日" 的结束日（补齐区间，便于识别已结束的活动）
+    for month_str, day_str in DATE_RANGE_TAIL_RE.findall(text):
+        month, day = int(month_str), int(day_str)
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            full_dates.append((default_year, month, day))
 
     # 1) 完整日期：取出后从原文剔除，避免被后续正则重复匹配
     def _take_full(match):
@@ -118,7 +130,15 @@ def month_end(today):
 
 
 def _validity(item, today, month_end_date):
-    """判定条目有效期：IN_WINDOW 或 UNDATED（其余视为过期/超期，返回 None）。"""
+    """判定条目有效期：IN_WINDOW 或 UNDATED（其余视为过期/超期，返回 None）。
+
+    只要出现完整日期，就以日期为准：
+    - 任一日期落在「今天~月底」或日期区间覆盖该窗口 → 有效；
+    - 日期落在本月内（多为页面发布日期）→ 视为近期活动，保留；但若本月内出现
+      两个及以上不同日期构成的「已结束区间」→ 视为过期；
+    - 日期全部早于本月（上月/往年）或全部晚于月底 → 丢弃。
+    无完整日期时，再看「当前年月」「X日起」「即日起」等模糊信号。
+    """
     text = f"{item.get('title', '')} {item.get('snippet', '')}"
     full_dates, month_dates = _extract_dates(text, today.year)
     start_dates = _extract_start_dates(text, today.year)
@@ -127,19 +147,35 @@ def _validity(item, today, month_end_date):
     if not full_dates and not month_dates and not start_dates and not ongoing:
         return UNDATED
 
+    # 1) 完整日期：任一日期落在窗口内即视为有效
+    valid_days = []
     for year, month, day in full_dates:
         try:
             when = date(year, month, day)
         except ValueError:
             continue
+        valid_days.append(when)
         if today <= when <= month_end_date:
             return IN_WINDOW
 
-    # 只有月份信息时：命中「当前年月」即视为有效期内
+    # 2) 有完整日期但都不在窗口内：以日期为准判断是否过期/超期
+    if valid_days:
+        earliest, latest = min(valid_days), max(valid_days)
+        # 日期区间覆盖了窗口的今天或月底 → 视为仍在进行
+        if earliest <= today <= latest or earliest <= month_end_date <= latest:
+            return IN_WINDOW
+        # 出现「本月内」的日期：多为近期发布的活动页（发布日期），予以保留；
+        # 但若是本月内、且包含两个及以上不同日期构成的「已结束区间」→ 视为过期
+        if any((d.year, d.month) == (today.year, today.month) for d in valid_days):
+            return None if len(set(valid_days)) >= 2 else IN_WINDOW
+        # 日期全部早于本月（上月/往年）或全部晚于月底 → 丢弃
+        return None
+
+    # 3) 无完整日期：命中「当前年月」的月份信息 → 进行中
     if (today.year, today.month) in month_dates:
         return IN_WINDOW
 
-    # 「X月X日起」：本月内已开始且未标结束 → 视为仍在进行
+    # 4) 「X月X日起」且本月已开始 → 进行中
     for year, month, day in start_dates:
         try:
             started = date(year, month, day)
@@ -148,18 +184,23 @@ def _validity(item, today, month_end_date):
         if (year, month) == (today.year, today.month) and started <= today:
             return IN_WINDOW
 
-    # 「即日起」等无日期但明确表示正在进行的表述
+    # 5) 「即日起」等正在进行的表述
     if ongoing:
         return IN_WINDOW
 
     return None
 
 
-def _is_noise(item, url_keywords, title_keywords):
-    """判断是否为垂直结果噪声（地图/图片/百科/AI 聚合页等）。"""
+def _is_noise(item, url_keywords, title_keywords, snippet_keywords):
+    """判断是否为噪声结果（地图/图片/百科、歌词、泛科普、招聘等）。"""
     url = item.get("url", "") or ""
     title = item.get("title", "") or ""
-    return any(k in url for k in url_keywords) or any(k in title for k in title_keywords)
+    snippet = item.get("snippet", "") or ""
+    if any(k in url for k in url_keywords):
+        return True
+    if any(k in title for k in title_keywords):
+        return True
+    return any(k in snippet for k in snippet_keywords)
 
 
 def filter_items(raw_items, config):
@@ -169,6 +210,8 @@ def filter_items(raw_items, config):
     topic_words = config.get("topic_keywords", config.get("drinks", []))
     noise_urls = config.get("noise_url_keywords", [])
     noise_titles = config.get("noise_title_keywords", [])
+    noise_snippets = config.get("noise_snippet_keywords", [])
+    brands = config.get("brands", [])
     keep_undated = config.get("freshness", {}).get("keep_undated", True)
 
     today = date.today()
@@ -176,7 +219,7 @@ def filter_items(raw_items, config):
 
     kept = []
     for item in raw_items:
-        if _is_noise(item, noise_urls, noise_titles):
+        if _is_noise(item, noise_urls, noise_titles, noise_snippets):
             continue
 
         text = f"{item.get('title', '')} {item.get('snippet', '')}"
@@ -201,6 +244,7 @@ def filter_items(raw_items, config):
         item["city_hits"] = cities
         item["is_local"] = bool(cities)
         item["promo_hits"] = promos
+        item["brand_hits"] = _matched_word(text, brands)
         item["validity"] = validity
         kept.append(item)
     return kept

@@ -117,6 +117,7 @@ def search_360(query, count=15):
 
 
 # 抓取源清单，按优先级排列
+# 注：搜狗（sogou.com）对脚本请求返回验证页（HTTP 200 但无结果），实测恒为 0 条，故移除。
 SOURCES = [
     ("Bing", search_bing),
     ("百度", search_baidu),
