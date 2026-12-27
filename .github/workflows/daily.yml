@@ -21,9 +21,8 @@ jobs:
       - name: 安装依赖
         run: pip install -r requirements.txt
 
-      - name: 执行抓取并发送邮件
+      - name: 执行抓取并推送飞书
         env:
-          MAIL_SENDER: ${{ secrets.MAIL_SENDER }}
-          MAIL_AUTH_CODE: ${{ secrets.MAIL_AUTH_CODE }}
-          MAIL_RECEIVER: ${{ secrets.MAIL_RECEIVER }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
         run: python main.py

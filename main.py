@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from filters import dedupe, filter_items, month_end
-from mailer import send_mail
+from notifier import send_feishu
 from sources import fetch_all
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -27,16 +27,21 @@ def load_config():
         config = json.load(fp)
 
     email_cfg = config.setdefault("email", {})
+    feishu_cfg = config.setdefault("feishu", {})
 
     # 本地私密配置（可选，用于本地调试，不进仓库）
     if LOCAL_SECRETS_PATH.exists():
         with open(LOCAL_SECRETS_PATH, "r", encoding="utf-8") as fp:
-            email_cfg.update(json.load(fp).get("email", {}))
+            secrets = json.load(fp)
+        email_cfg.update(secrets.get("email", {}))
+        feishu_cfg.update(secrets.get("feishu", {}))
 
     # 环境变量优先级最高（GitHub Actions 用）
     email_cfg["sender"] = os.environ.get("MAIL_SENDER", email_cfg.get("sender", ""))
     email_cfg["auth_code"] = os.environ.get("MAIL_AUTH_CODE", email_cfg.get("auth_code", ""))
     email_cfg["receiver"] = os.environ.get("MAIL_RECEIVER", email_cfg.get("receiver", ""))
+    feishu_cfg["webhook"] = os.environ.get("FEISHU_WEBHOOK", feishu_cfg.get("webhook", ""))
+    feishu_cfg["secret"] = os.environ.get("FEISHU_SECRET", feishu_cfg.get("secret", ""))
 
     return config
 
@@ -119,8 +124,7 @@ def run():
     body = render_text(items, config)
     save_archive(body)
 
-    subject = f"【{config.get('city', '深圳')}饮品优惠】{datetime.now():%m-%d} 共 {len(items)} 条"
-    send_mail(config, subject, body)
+    send_feishu(config, body)
     print("[5/5] 完成")
 
 

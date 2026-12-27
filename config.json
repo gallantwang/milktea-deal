@@ -32,5 +32,9 @@
   "email": {
     "sender": "",
     "receiver": ""
+  },
+  "feishu": {
+    "webhook": "",
+    "secret": ""
   }
 }
