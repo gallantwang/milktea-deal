@@ -38,6 +38,12 @@ def search_xiaohongshu(keyword, cookie, count=20):
         return results
     if not cookie:
         return results
+    # 防御：在 GitHub Secret / 本地配置里粘贴 Cookie 时容易带入换行，
+    # 请求头含换行会被 requests 直接拒绝（Invalid leading whitespace...），
+    # 同时保证签名用的 Cookie 与请求头一致。
+    cookie = cookie.replace("\r", "").replace("\n", "").strip()
+    if not cookie:
+        return results
 
     client = Xhshow()
     payload = {
