@@ -34,6 +34,14 @@ START_RE = re.compile(
 )
 # "即日起" 无具体日期，也代表活动正在进行
 ONGOING_RE = re.compile(r"即日起")
+# 摘要开头的「发布时间」前缀：搜索引擎会把发文时间放在摘要最前面（如
+# "2026年12月8日 奶茶扎堆买一送一"），它是文章发布日而非活动日期，判定有效期前先剥掉。
+# 只剥离「带年份的完整日期」开头的，避免误伤正文里以「X月X日」起始的真实活动日期。
+PUBLISH_PREFIX_RE = re.compile(
+    r"^\s*(?:发布(?:时间|于)?\s*[:：]?\s*)?"
+    r"20\d{2}\s*[年.\-/]\s*\d{1,2}\s*[月.\-/]\s*\d{1,2}\s*[日号]?"
+    r"\s*(?:[-—·|]\s*)?"
+)
 PUNCT_PATTERN = re.compile(r"[\s\-—_|，,。.、:：!！?？/\\（）()\[\]【】\"'“”]+")
 
 # 有效期判定结果
@@ -139,7 +147,8 @@ def _validity(item, today, month_end_date):
     - 日期全部早于本月（上月/往年）或全部晚于月底 → 丢弃。
     无完整日期时，再看「当前年月」「X日起」「即日起」等模糊信号。
     """
-    text = f"{item.get('title', '')} {item.get('snippet', '')}"
+    # 剥掉摘要开头的「发布时间」，避免把发文日当成活动日期
+    text = f"{item.get('title', '')} {PUBLISH_PREFIX_RE.sub('', item.get('snippet', '') or '')}"
     full_dates, month_dates = _extract_dates(text, today.year)
     start_dates = _extract_start_dates(text, today.year)
     ongoing = bool(ONGOING_RE.search(text))
