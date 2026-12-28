@@ -111,14 +111,13 @@ def render_text(items, config):
             if item.get("snippet"):
                 lines.append(f"   摘要：{item['snippet'][:120]}")
             lines.append(f"   命中：{promo}   品牌：{brand}   范围：{scope}   来源：{item.get('source', '-')}")
-            lines.append(f"   链接：{item.get('url', '-')}")
             lines.append("")
 
     _render_block(f"有效期内（今天 ~ {end:%m-%d}）", in_window)
     _render_block("未标日期（需自行确认）", undated)
 
     lines.append("-" * 40)
-    lines.append(f"说明：由脚本自动聚合 {city} 相关搜索结果，日期为自动提取，请点链接确认。")
+    lines.append(f"说明：由脚本自动聚合 {city} 相关搜索结果，日期为自动提取，请以活动实际规则为准。")
     return "\n".join(lines)
 
 
