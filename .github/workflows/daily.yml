@@ -25,5 +25,4 @@ jobs:
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
           FEISHU_SECRET: ${{ secrets.FEISHU_SECRET }}
-          XHS_COOKIE: ${{ secrets.XHS_COOKIE }}
         run: python main.py

@@ -52,8 +52,5 @@
   "feishu": {
     "webhook": "",
     "secret": ""
-  },
-  "xhs": {
-    "cookie": ""
   }
 }
