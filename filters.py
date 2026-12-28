@@ -45,7 +45,8 @@ PUBLISH_PREFIX_RE = re.compile(
 PUNCT_PATTERN = re.compile(r"[\s\-—_|，,。.、:：!！?？/\\（）()\[\]【】\"'“”]+")
 
 # 有效期判定结果
-IN_WINDOW = "in_window"   # 有效期覆盖 今天~月底
+IN_WINDOW = "in_window"   # 活动正在进行（已开始且未过期）
+UPCOMING = "upcoming"     # 活动尚未开始，但将在 今天~月底 内上线
 UNDATED = "undated"       # 未标注日期
 
 
@@ -138,14 +139,12 @@ def month_end(today):
 
 
 def _validity(item, today, month_end_date):
-    """判定条目有效期：IN_WINDOW 或 UNDATED（其余视为过期/超期，返回 None）。
+    """判定条目有效期：IN_WINDOW / UPCOMING / UNDATED（其余视为过期，返回 None）。
 
-    只要出现完整日期，就以日期为准：
-    - 任一日期落在「今天~月底」或日期区间覆盖该窗口 → 有效；
-    - 日期落在本月内（多为页面发布日期）→ 视为近期活动，保留；但若本月内出现
-      两个及以上不同日期构成的「已结束区间」→ 视为过期；
-    - 日期全部早于本月（上月/往年）或全部晚于月底 → 丢弃。
-    无完整日期时，再看「当前年月」「X日起」「即日起」等模糊信号。
+    - 活动正在进行（起始不晚于今天，且未在月底前结束）→ IN_WINDOW；
+    - 活动尚未开始、但将在「今天~月底」内上线 → UPCOMING；
+    - 日期全部早于今天（含本月内已结束的区间）→ 过期，丢弃；
+    - 无任何日期线索 → UNDATED。
     """
     # 剥掉摘要开头的「发布时间」，避免把发文日当成活动日期
     text = f"{item.get('title', '')} {PUBLISH_PREFIX_RE.sub('', item.get('snippet', '') or '')}"
@@ -156,7 +155,7 @@ def _validity(item, today, month_end_date):
     if not full_dates and not month_dates and not start_dates and not ongoing:
         return UNDATED
 
-    # 1) 完整日期：任一日期落在窗口内即视为有效
+    # 1) 完整日期：区分「进行中 / 即将上线 / 已过期」
     valid_days = []
     for year, month, day in full_dates:
         try:
@@ -164,36 +163,39 @@ def _validity(item, today, month_end_date):
         except ValueError:
             continue
         valid_days.append(when)
-        if today <= when <= month_end_date:
-            return IN_WINDOW
 
-    # 2) 有完整日期但都不在窗口内：以日期为准判断是否过期/超期
     if valid_days:
         earliest, latest = min(valid_days), max(valid_days)
-        # 日期区间覆盖了窗口的今天或月底 → 视为仍在进行
-        if earliest <= today <= latest or earliest <= month_end_date <= latest:
+        # 1a) 活动区间覆盖今天 → 进行中
+        if earliest <= today <= latest:
             return IN_WINDOW
-        # 出现「本月内」的日期：多为近期发布的活动页（发布日期），予以保留；
-        # 但若是本月内、且包含两个及以上不同日期构成的「已结束区间」→ 视为过期
+        # 1b) 全部日期都晚于今天、且起始不晚于月底 → 即将上线
+        if today < earliest <= month_end_date:
+            return UPCOMING
+        # 1c) 出现「本月内」的日期：多为近期发布的活动页（发布日期），予以保留；
+        #     但若是本月内、且包含两个及以上不同日期构成的「已结束区间」→ 视为过期
         if any((d.year, d.month) == (today.year, today.month) for d in valid_days):
             return None if len(set(valid_days)) >= 2 else IN_WINDOW
-        # 日期全部早于本月（上月/往年）或全部晚于月底 → 丢弃
+        # 1d) 日期全部早于本月（上月/往年）或全部晚于月底 → 丢弃
         return None
 
-    # 3) 无完整日期：命中「当前年月」的月份信息 → 进行中
+    # 2) 无完整日期：命中「当前年月」的月份信息 → 进行中
     if (today.year, today.month) in month_dates:
         return IN_WINDOW
 
-    # 4) 「X月X日起」且本月已开始 → 进行中
+    # 3) 「X月X日起」：已开始 → 进行中；尚未开始但在月底前 → 即将上线
     for year, month, day in start_dates:
         try:
             started = date(year, month, day)
         except ValueError:
             continue
-        if (year, month) == (today.year, today.month) and started <= today:
-            return IN_WINDOW
+        if (year, month) == (today.year, today.month):
+            if started <= today:
+                return IN_WINDOW
+            if started <= month_end_date:
+                return UPCOMING
 
-    # 5) 「即日起」等正在进行的表述
+    # 4) 「即日起」等正在进行的表述
     if ongoing:
         return IN_WINDOW
 
