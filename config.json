@@ -23,7 +23,7 @@
   "queries": [],
   "max_queries": 18,
   "freshness": {
-    "keep_undated": true
+    "keep_undated": false
   },
   "request_delay": [1.0, 2.5],
   "noise_url_keywords": [

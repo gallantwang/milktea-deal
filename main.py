@@ -77,19 +77,18 @@ def build_queries(config):
 
 
 def render_text(items, config):
-    """把结果渲染成纯文本清单，分为「有效期内 / 即将上线 / 未标日期」三段。"""
+    """把结果渲染成纯文本清单，分为「有效期内 / 即将上线」两段。"""
     city = config.get("city", "深圳")
     now = datetime.now()
     end = month_end(now.date())
 
     in_window = [i for i in items if i.get("validity") == "in_window"]
     upcoming = [i for i in items if i.get("validity") == "upcoming"]
-    undated = [i for i in items if i.get("validity") == "undated"]
 
     lines = [
         f"{city}地区饮品优惠情报（{now:%Y-%m-%d %H:%M}）",
         f"口径：仅展示仍有效或本月内（今天 ~ {end:%m-%d}）即将上线的优惠，已过期的历史活动已剔除",
-        f"有效期内 {len(in_window)} 条 | 即将上线 {len(upcoming)} 条 | 未标日期 {len(undated)} 条",
+        f"有效期内 {len(in_window)} 条 | 即将上线 {len(upcoming)} 条",
         "=" * 40,
     ]
 
@@ -116,7 +115,6 @@ def render_text(items, config):
 
     _render_block("有效期内（进行中）", in_window)
     _render_block(f"即将上线（今天 ~ {end:%m-%d}）", upcoming)
-    _render_block("未标日期（需自行确认）", undated)
 
     lines.append("-" * 40)
     lines.append(f"说明：由脚本自动聚合 {city} 相关搜索结果，日期为自动提取，请以活动实际规则为准。")
